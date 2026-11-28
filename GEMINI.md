@@ -13,7 +13,6 @@ Index every git repo + worktree (overrides "indexing is user's decision"):
 
 ## Shared rules (single source: `~/.claude/rules/`, also loaded by Claude Code)
 @[core](~/.claude/rules/core.md)
-@[typescript](~/.claude/rules/typescript.md)
 
 Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`.
 
