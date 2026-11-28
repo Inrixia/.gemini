@@ -80,7 +80,7 @@ let targetFile = null;
 const markerPath = join(tmpdir(), "agy-last-edit", `${convKey}.json`);
 
 if (EDIT_TOOLS.has(tool)) {
-  targetFile = args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? null;
+  targetFile = args.Path ?? args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? null;
   try {
     if (existsSync(markerPath)) unlinkSync(markerPath);
   } catch {

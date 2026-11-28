@@ -1,12 +1,13 @@
 // Antigravity PreToolUse hook (claude-parity):
-// Mirrors ~/.claude/settings.json & ~/.claude/hooks/{codegraph-first.mjs,bash-file-io.mjs}:
-// 1. Sensitive path guard (.env, ~/.ssh, ~/.aws, ~/.gnupg, *.generated.*) on file read tools.
+// Mirrors ~/.claude/settings.json & ~/.claude/hooks/{codegraph-first.mjs,bash-file-io.mjs,agent-gh-token.mjs}:
+// 1. Sensitive path guard (.env, ~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh-agent-bots, *.generated.*) on file read tools.
 // 2. CodeGraph-first indexing & search gate in git repos/worktrees before rg/grep/fd/find
 //    (supports eager MCP, lazy ACP call_mcp_tool, and CLI `codegraph explore`).
 // 3. Shell file-I/O guard on run_command/shell (directing single-file reads/edits/writes to view_file,
 //    replace_file_content, write_to_file while allowing orca, codegraph, rg, fd, sg, jq, bulk ops).
 // 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
 // 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
+// 6. Refreshes the Gemini bot's gh token; asks before gh pr merge or a personal-account gh fallback.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -16,6 +17,9 @@ import { pathToFileURL } from "node:url";
 // Destructive-git guard shared with Claude Code (single source).
 const { check: checkGitGuardrails } = await import(
   pathToFileURL(join(homedir(), ".claude", "hooks", "git-guardrails.mjs")).href
+);
+const { BOT_GH_CONFIG_DIR, checkGh, ghConfigDir, ghInvocations } = await import(
+  pathToFileURL(join(homedir(), ".claude", "hooks", "agent-gh-token.mjs")).href
 );
 
 const SEARCH_CMD = /^\s*(rg|grep|egrep|fd|find|git\s+grep|Select-String)\s/i;
@@ -66,15 +70,15 @@ function findUp(dir, marker) {
   }
 }
 
-function isDeniedReadPath(rawPath) {
+function isDeniedReadPath(rawPath, cwd = process.cwd()) {
   if (!rawPath) return false;
-  const norm = String(rawPath).replace(/\\/g, "/");
+  const norm = resolve(cwd, String(rawPath)).replace(/\\/g, "/");
   const base = basename(norm);
   if (/^\.env(\..+)?$/i.test(base) && !/^\.env\.(example|sample|template|test)$/i.test(base)) {
     return "Reading .env files is blocked by security policy.";
   }
-  if (/\/(\.ssh|\.aws|\.gnupg)(\/|$)/i.test(norm)) {
-    return "Reading ~/.ssh, ~/.aws, or ~/.gnupg is blocked by security policy.";
+  if (/\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i.test(norm)) {
+    return "Reading ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.";
   }
   if (/\.generated\.[^/]+$/i.test(base)) {
     return "Reading *.generated.* files is blocked; inspect source definitions instead.";
@@ -154,8 +158,8 @@ const flag = join(flagDir, convKey);
 
 // 1. Sensitive path protection on file read tools
 if (READ_TOOLS.has(tool)) {
-  const readPath = args.AbsolutePath ?? args.absolute_path ?? args.FilePath ?? args.file_path ?? args.path;
-  const deniedReason = isDeniedReadPath(readPath);
+  const readPath = args.Path ?? args.AbsolutePath ?? args.absolute_path ?? args.FilePath ?? args.file_path ?? args.path;
+  const deniedReason = isDeniedReadPath(readPath, baseCwd);
   if (deniedReason) deny(deniedReason);
   allow();
 }
@@ -178,12 +182,12 @@ if (/codegraph/i.test(tool) || isLazyCodegraph) {
 
 // 3. File edit/write tools: block credential edits & record target path for PostToolUse Prettier
 if (EDIT_TOOLS.has(tool)) {
-  const rawTarget = args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? "";
-  const normTarget = String(rawTarget).replace(/\\/g, "/");
-  if (/\/(\.ssh|\.aws|\.gnupg)(\/|$)/i.test(normTarget)) {
-    deny("Modifying ~/.ssh, ~/.aws, or ~/.gnupg is blocked by security policy.");
-  }
+  const rawTarget = args.Path ?? args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? "";
   if (rawTarget) {
+    const normTarget = resolve(baseCwd, String(rawTarget)).replace(/\\/g, "/");
+    if (/\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i.test(normTarget)) {
+      deny("Modifying ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.");
+    }
     try {
       const editDir = join(tmpdir(), "agy-last-edit");
       mkdirSync(editDir, { recursive: true });
@@ -207,6 +211,16 @@ if (tool === "run_command" || tool === "shell") {
   const gitReason = checkGitGuardrails(cmd);
   if (gitReason) ask(gitReason);
   if (/^\s*git\s+push\b/m.test(cmd)) ask("Confirm git push.");
+
+  // gh as the Gemini bot: refresh its token; ask for gh pr merge and personal-account fallback.
+  // Antigravity shells run without a profile or env config, so each gh command sets GH_CONFIG_DIR inline.
+  const ghReason = await checkGh(cmd, "gemini");
+  if (ghReason) ask(ghReason);
+  if (ghInvocations(cmd).length && !BOT_GH_CONFIG_DIR.test(cmd)) {
+    deny(
+      `Run gh as inrixia-gemini[bot]: start the command with $env:GH_CONFIG_DIR="${ghConfigDir("gemini")}"; (bash: GH_CONFIG_DIR="..." gh ...).`,
+    );
+  }
 
   // Shell file-I/O guard
   const ioReason = checkShellFileIo(cmd);
