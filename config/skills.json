@@ -1,0 +1,8 @@
+{
+  "entries": [
+    {
+      "path": "C:/Users/Inrixia/.claude/skills",
+      "include_only": ["typescript", "vitest", "react", "rust", "review"]
+    }
+  ]
+}

@@ -37,7 +37,7 @@ function healHardlinks(home) {
   const stdCfg = join(home, ".gemini", "config");
   const orcaCfg = join(home, "AppData", "Roaming", "orca", "antigravity-chat", "config");
   if (!existsSync(stdCfg) || !existsSync(orcaCfg)) return;
-  for (const name of ["config.json", "mcp_config.json", "hooks.json"]) {
+  for (const name of ["config.json", "mcp_config.json", "hooks.json", "skills.json"]) {
     const a = join(stdCfg, name);
     const b = join(orcaCfg, name);
     try {

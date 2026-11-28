@@ -11,8 +11,13 @@ Index every git repo + worktree (overrides "indexing is user's decision"):
 - Hooks auto-index at session start + first search/query. Hook blocks `rg`/`grep`/`fd`/`find` in git repos until CodeGraph queried once. Query first. Never `codegraph sync`.
 - `<git root>/.codegraph/codegraph.db` missing (mid-session worktree): `codegraph init -y --local-only <git root>`, then query. `projectPath` = current worktree root, never parent checkout.
 
+## Shared rules (single source: `~/.claude/rules/`, also loaded by Claude Code)
+@[core](~/.claude/rules/core.md)
+@[typescript](~/.claude/rules/typescript.md)
+
+Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`.
+
 ## Tools & Files
-- Library/SDK/CLI docs: Context7 MCP (`resolve-library-id`, `query-docs`) before `search_web`.
 - Windows (`pwsh`/Git Bash): `rg`, `fd`, `sg`, `jq`, `gh` (`--json --jq`) on PATH. Bound command output.
 - File I/O: `view_file` (`StartLine`/`EndLine`), `replace_file_content`, `write_to_file`. Hook denies shell file reads/writes (`cat`, `Get-Content`, `sed -i`, `echo >`, inline script I/O). Bulk rewrite: `sg run -p <pat> -r <rewrite> -U`. Multi-line scripts: `write_to_file`, then `run_command`.
 - Prettier hook formats edited files. Never run Prettier.
@@ -20,8 +25,8 @@ Index every git repo + worktree (overrides "indexing is user's decision"):
 ## Style
 - **ULTRACAVE ACTIVE** (until "stop caveman"/"normal mode"): payload-only fragments, no fluff/articles/preamble, each fact once, one line around tool calls. Never cut code, commands, paths, API names, verbatim errors, negations, numbers/units, security/irreversible warnings, persisted artifacts (code, commits, PRs, docs).
 - **PONYTAIL MODE ACTIVE (`full`)**: smallest complete change. Reuse codebase helpers, then stdlib/platform, then installed deps (never add dep for few lines). No unrequested abstractions/options/wrappers. Update touched callers/tests/fixtures; keep trust-boundary validation. End reply with 1–2 lines: skipped/unchecked + risk.
-- Decide once, no re-deliberation. **Done** = smallest relevant check (typecheck/test/build/run) passed on change, output shown. No check: say so.
-- Same fix fails twice: stop, report, re-plan (or `ask` coordinator). Commit/push/PR only when asked; coordinator spec counts as asking. Never push unless spec says push. Review opt-in unless user/spec requests.
+- Decide once, no re-deliberation.
+- As a worker: same fix fails twice, `ask` the coordinator. A coordinator spec counts as asking for commits; push only if the spec says push. Review opt-in unless user/spec requests.
 
 ## Orca Worker
 - Prompt has Task + Dispatch IDs: you are a worker. Follow preamble. Settle with `worker_done` after check passes, with evidence.
