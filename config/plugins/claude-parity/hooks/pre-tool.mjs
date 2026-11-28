@@ -6,10 +6,17 @@
 // 3. Shell file-I/O guard on run_command/shell (directing single-file reads/edits/writes to view_file,
 //    replace_file_content, write_to_file while allowing orca, codegraph, rg, fd, sg, jq, bulk ops).
 // 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
+// 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// Destructive-git guard shared with Claude Code (single source).
+const { check: checkGitGuardrails } = await import(
+  pathToFileURL(join(homedir(), ".claude", "hooks", "git-guardrails.mjs")).href
+);
 
 const SEARCH_CMD = /^\s*(rg|grep|egrep|fd|find|git\s+grep|Select-String)\s/i;
 const CODEGRAPH_CMD = /^\s*codegraph(\.cmd|\.exe)?\s/i;
@@ -196,10 +203,10 @@ if (tool === "run_command" || tool === "shell") {
   const cmd = String(args.CommandLine ?? args.command_line ?? args.command ?? "");
   const cmdCwd = resolve(baseCwd, args.Cwd ?? args.cwd ?? ".");
 
-  // Confirmation gate for git push / destructive resets
-  if (/^\s*git\s+push\b/m.test(cmd) || /\bgit\s+(reset\s+--hard|clean\s+-[a-z]*f)/m.test(cmd)) {
-    ask("Confirm git push or destructive git reset/clean.");
-  }
+  // Confirmation gate: any git push (mirrors Claude's `Bash(git push *)` ask rule) and destructive git
+  const gitReason = checkGitGuardrails(cmd);
+  if (gitReason) ask(gitReason);
+  if (/^\s*git\s+push\b/m.test(cmd)) ask("Confirm git push.");
 
   // Shell file-I/O guard
   const ioReason = checkShellFileIo(cmd);
