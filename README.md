@@ -1,0 +1,17 @@
+# ~/.gemini
+
+Personal Google Antigravity configuration. The `.gitignore` is an allowlist: only the files below are tracked; credentials (`.env`, OAuth files), conversations, caches and other plugins stay local.
+
+| Path | Purpose |
+|------|---------|
+| `GEMINI.md` | Global instructions. Includes the shared rules from `~/.claude/rules/`. |
+| `settings.json` | Antigravity settings. |
+| `config/config.json`, `config/hooks.json`, `config/mcp_config.json` | Agent config, hook registration, MCP servers. |
+| `config/skills.json` | Loads the shared skills (`typescript`, `vitest`, `react`, `rust`, `review`) from `~/.claude/skills`. Absolute path: on Windows agy rejects `~/` entries ("must be an absolute path") despite its docs. |
+
+Orca runs Antigravity with `%APPDATA%/orca/antigravity-chat/config` as its config root. The four `config/*.json` files are NTFS hardlinks between both roots (`claude-parity`'s SessionStart hook re-links them if an editor or `git checkout` breaks a link); `skills/` and `plugins/` there are symlinks to this repo.
+| `config/plugins/claude-parity/` | Mirrors Claude Code guards: sensitive-path reads, CodeGraph-first search, shell file-I/O, git push and destructive-git confirmation, Prettier on edit. |
+
+## Single source
+
+Shared rules, skills and the git guardrail live in `~/.claude` (separate repo) and are loaded from there, so Claude orchestrators and Antigravity workers stay aligned. Edit them in `~/.claude`, not here.
