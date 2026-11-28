@@ -14,7 +14,7 @@ Index every git repo + worktree (overrides "indexing is user's decision"):
 ## Shared rules (single source: `~/.claude/rules/`, also loaded by Claude Code)
 @[core](~/.claude/rules/core.md)
 
-Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`.
+Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`, `code-design`, `agents-bootstrap`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`. Repos vendor them into `.agents/skills/` (`agents-bootstrap` sets this up); generic guidance goes in a shared skill, not a repo's `AGENTS.md`.
 
 ## Tools & Files
 - Windows (`pwsh`/Git Bash): `rg`, `fd`, `sg`, `jq`, `gh` (`--json --jq`) on PATH. Bound command output.
