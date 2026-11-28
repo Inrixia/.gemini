@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "codegraph": {
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp"
+      ]
+    },
+    "context7": {
+      "url": "https://mcp.context7.com/mcp"
+    },
+    "caveman": {
+      "command": "C:\\Users\\Inrixia\\.caveman\\bin\\caveman-mcp.exe",
+      "args": []
+    }
+  }
+}

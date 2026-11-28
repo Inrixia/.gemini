@@ -1,0 +1,21 @@
+# Allowlist: ignore everything, opt in only portable config.
+# Never tracked: .env, oauth_creds.json, google_accounts.json, history, logs,
+# tmp, sandbox, antigravity state, vendored skill copies.
+/*
+!/.gitignore
+!/README.md
+!/GEMINI.md
+!/settings.json
+
+!/config/
+/config/*
+!/config/config.json
+!/config/hooks.json
+!/config/mcp_config.json
+!/config/skills.json
+!/config/plugins/
+/config/plugins/*
+!/config/plugins/claude-parity/
+
+*.bak
+*.bak.*

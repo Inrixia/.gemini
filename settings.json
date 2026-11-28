@@ -1,0 +1,38 @@
+{
+  "ide": {
+    "enabled": true,
+    "hasSeenNudge": true
+  },
+  "security": {
+    "auth": {
+      "selectedType": "oauth-personal"
+    }
+  },
+  "general": {
+    "previewFeatures": true
+  },
+  "output": {
+    "format": "text"
+  },
+  "mcpServers": {
+    "codegraph": {
+      "type": "stdio",
+      "command": "codegraph",
+      "args": [
+        "serve",
+        "--mcp"
+      ]
+    },
+    "caveman": {
+      "command": "C:\\Users\\Inrixia\\.caveman\\bin\\caveman-mcp.exe",
+      "args": []
+    },
+    "caveman-cloud": {
+      "command": "C:\\Program Files\\nodejs\\node.exe",
+      "args": [
+        "C:\\Program Files\\nodejs\\node_modules\\@caveman-ai\\cloud\\bin\\cvm.mjs",
+        "mcp"
+      ]
+    }
+  }
+}

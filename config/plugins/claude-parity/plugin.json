@@ -1,0 +1,6 @@
+{
+  "name": "claude-parity",
+  "displayName": "Claude Parity & Hybrid Swarm Guardrails",
+  "version": "1.0.0",
+  "description": "Replicates Claude Code hooks (Ultracave session inject, CodeGraph-first indexing/gating, shell file-I/O guard, Prettier auto-format, config hardlink sync) and compressed Tier-2 subagents in Antigravity."
+}

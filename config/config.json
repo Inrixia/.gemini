@@ -1,0 +1,26 @@
+{
+  "plugins": {
+    "swarm": {
+      "enabled": true
+    },
+    "claude-parity": {
+      "enabled": true
+    }
+  },
+  "userSettings": {
+    "conversationWidth": "CONVERSATION_WIDTH_FILL",
+    "globalPermissionGrants": {
+      "allow": [
+        "mcp(codegraph/codegraph_explore)",
+        "mcp(context7/resolve-library-id)",
+        "mcp(context7/query-docs)",
+        "command(node .claude/skills/tidal-test-instance/tidal.mjs stop; node .claude/skills/tidal-test-instance/tidal.mjs start)"
+      ]
+    },
+    "orchestratorModel": "MODEL_PLACEHOLDER_M417",
+    "permissionGrantsV2Migrated": true,
+    "remoteControlHostname": "REDACTED",
+    "sandboxEnabledAtV2Migration": false,
+    "verboseConversationSteps": true
+  }
+}
