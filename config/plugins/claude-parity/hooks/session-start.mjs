@@ -1,10 +1,11 @@
 // Antigravity SessionStart & ACP PreInvocation(1) hook (claude-parity):
 // 1. Self-heals NTFS hardlinks between ~/.gemini/config and %APPDATA%/orca/antigravity-chat/config
 //    in case an external editor's atomic save unlinked one side.
+//    Also sets the per-clone hostname redaction filter (.gitattributes) in ~/.claude and ~/.gemini.
 // 2. Auto-indexes the workspace's git repository in the background with CodeGraph if unindexed.
 // 3. On Standalone SessionStart, injects Ultracave + Ponytail instructions dynamically
 //    (in Orca ACP PreInvocation, GEMINI.md already carries ULTRACAVE + PONYTAIL and ACP ignores injectSteps).
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
@@ -78,6 +79,24 @@ function healHardlinks(home) {
   }
 }
 
+// Public config repos: git config is per clone, so re-apply the .gitattributes hostname-redaction
+// filter wherever it is missing.
+const REDACT_CLEAN = `sed -E 's/("remoteControlHostname": *")[^"]*"/\\1REDACTED"/'`;
+function ensureRepoConfig(home) {
+  for (const repo of [join(home, ".claude"), join(home, ".gemini")]) {
+    try {
+      if (!existsSync(join(repo, ".gitattributes"))) continue;
+      if (readFileSync(join(repo, ".git", "config"), "utf8").includes('[filter "redact-hostname"]')) continue;
+      const set = (key, value) =>
+        execFileSync("git", ["-C", repo, "config", "--local", key, value], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+      set("filter.redact-hostname.clean", REDACT_CLEAN);
+      set("filter.redact-hostname.smudge", "cat");
+    } catch {
+      // Not a git clone, or git unavailable
+    }
+  }
+}
+
 function findUp(dir, marker) {
   let cur = resolve(dir);
   for (;;) {
@@ -107,6 +126,7 @@ if (typeof payload.invocationNum === "number" && payload.invocationNum > 1) {
 const isAcpPreInvocation = typeof payload.invocationNum === "number";
 const home = homedir();
 healHardlinks(home);
+ensureRepoConfig(home);
 
 // CodeGraph background auto-index on git root
 const startDir = payload.cwd || payload.workspacePaths?.[0] || process.cwd();

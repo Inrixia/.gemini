@@ -3,6 +3,7 @@
 # tmp, sandbox, antigravity state, vendored skill copies.
 /*
 !/.gitignore
+!/.gitattributes
 !/README.md
 !/GEMINI.md
 !/settings.json

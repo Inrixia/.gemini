@@ -1,0 +1,5 @@
+# Commit config.json with remoteControlHostname replaced by "REDACTED"; the working file keeps
+# the real value. Needs the local filter (once per clone; claude-parity's SessionStart hook sets it):
+#   git config filter.redact-hostname.clean "sed -E 's/(\"remoteControlHostname\": *\")[^\"]*\"/\\1REDACTED\"/'"
+#   git config filter.redact-hostname.smudge cat
+config/config.json filter=redact-hostname
