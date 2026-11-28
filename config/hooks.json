@@ -4,14 +4,14 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "node C:/Users/Inrixia/.gemini/config/plugins/claude-parity/hooks/session-start.mjs",
+        "command": "node \"%USERPROFILE%/.gemini/config/plugins/claude-parity/hooks/session-start.mjs\"",
         "timeout": 15
       }
     ],
     "PreInvocation": [
       {
         "type": "command",
-        "command": "node C:/Users/Inrixia/.gemini/config/plugins/claude-parity/hooks/session-start.mjs",
+        "command": "node \"%USERPROFILE%/.gemini/config/plugins/claude-parity/hooks/session-start.mjs\"",
         "timeout": 15
       }
     ]
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node C:/Users/Inrixia/.gemini/config/plugins/claude-parity/hooks/pre-tool.mjs",
+            "command": "node \"%USERPROFILE%/.gemini/config/plugins/claude-parity/hooks/pre-tool.mjs\"",
             "timeout": 120
           }
         ]
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node C:/Users/Inrixia/.gemini/config/plugins/claude-parity/hooks/post-tool.mjs",
+            "command": "node \"%USERPROFILE%/.gemini/config/plugins/claude-parity/hooks/post-tool.mjs\"",
             "timeout": 20
           }
         ]
@@ -50,21 +50,21 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "C:/Users/Inrixia/.orca/agent-hooks/antigravity-pre-invocation.cmd",
+        "command": "\"%USERPROFILE%/.orca/agent-hooks/antigravity-pre-invocation.cmd\"",
         "timeout": 10
       }
     ],
     "PostInvocation": [
       {
         "type": "command",
-        "command": "C:/Users/Inrixia/.orca/agent-hooks/antigravity-post-invocation.cmd",
+        "command": "\"%USERPROFILE%/.orca/agent-hooks/antigravity-post-invocation.cmd\"",
         "timeout": 10
       }
     ],
     "Stop": [
       {
         "type": "command",
-        "command": "C:/Users/Inrixia/.orca/agent-hooks/antigravity-stop.cmd",
+        "command": "\"%USERPROFILE%/.orca/agent-hooks/antigravity-stop.cmd\"",
         "timeout": 10
       }
     ],
@@ -74,7 +74,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/Inrixia/.orca/agent-hooks/antigravity-pre-tool-use.cmd",
+            "command": "\"%USERPROFILE%/.orca/agent-hooks/antigravity-pre-tool-use.cmd\"",
             "timeout": 10
           }
         ]
@@ -86,7 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/Inrixia/.orca/agent-hooks/antigravity-post-tool-use.cmd",
+            "command": "\"%USERPROFILE%/.orca/agent-hooks/antigravity-post-tool-use.cmd\"",
             "timeout": 10
           }
         ]
