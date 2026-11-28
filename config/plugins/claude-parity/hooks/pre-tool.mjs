@@ -7,7 +7,7 @@
 //    replace_file_content, write_to_file while allowing orca, codegraph, rg, fd, sg, jq, bulk ops).
 // 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
 // 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
-// 6. Refreshes the Gemini bot's gh token; asks before gh pr merge or a personal-account gh fallback.
+// 6. Refreshes the Gemini bot's gh token; asks before gh pr merge; denies the user's gh/git credentials.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -15,10 +15,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Destructive-git guard shared with Claude Code (single source).
-const { check: checkGitGuardrails } = await import(
+const { check: checkGitGuardrails, checkPersonalGit } = await import(
   pathToFileURL(join(homedir(), ".claude", "hooks", "git-guardrails.mjs")).href
 );
-const { BOT_GH_CONFIG_DIR, checkGh, ghConfigDir, ghInvocations } = await import(
+const { BOT_GH_CONFIG_DIR, checkGh, checkPersonalGh, ghConfigDir, ghInvocations } = await import(
   pathToFileURL(join(homedir(), ".claude", "hooks", "agent-gh-token.mjs")).href
 );
 
@@ -207,12 +207,16 @@ if (tool === "run_command" || tool === "shell") {
   const cmd = String(args.CommandLine ?? args.command_line ?? args.command ?? "");
   const cmdCwd = resolve(baseCwd, args.Cwd ?? args.cwd ?? ".");
 
+  // Agents never act as the user's GitHub account: deny before any ask
+  const personalReason = checkPersonalGit(cmd) ?? checkPersonalGh(cmd);
+  if (personalReason) deny(personalReason);
+
   // Confirmation gate: any git push (mirrors Claude's `Bash(git push *)` ask rule) and destructive git
   const gitReason = checkGitGuardrails(cmd);
   if (gitReason) ask(gitReason);
   if (/^\s*git\s+push\b/m.test(cmd)) ask("Confirm git push.");
 
-  // gh as the Gemini bot: refresh its token; ask for gh pr merge and personal-account fallback.
+  // gh as the Gemini bot: refresh its token; ask for gh pr merge.
   // Antigravity shells run without a profile or env config, so each gh command sets GH_CONFIG_DIR inline.
   const ghReason = await checkGh(cmd, "gemini");
   if (ghReason) ask(ghReason);
