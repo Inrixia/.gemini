@@ -18,4 +18,4 @@ Orca runs Antigravity with `%APPDATA%/orca/antigravity-chat/config` as its confi
 
 ## Single source
 
-Shared rules, skills, the git guardrail (`git-guardrails.mjs`) and `gh` bot attribution (`agent-gh-token.mjs`) live in `~/.claude` (separate repo) and are loaded from there, so Claude orchestrators and Antigravity workers stay aligned. Edit them in `~/.claude`, not here.
+Shared rules, skills, the git guardrail (`git-guardrails.mjs`) and `gh` bot attribution (`agent-gh-token.mjs`) live in `~/.claude` (separate repo) and are loaded from there, so Claude orchestrators and Antigravity workers stay aligned. Edit them in `~/.claude`, not here. The `inrixia-gemini` GitHub App needs the same permissions as `inrixia-claude` (listed in `~/.claude/README.md` under "Create the Apps", including `workflows` write and `actions` write); `node ~/.claude/hooks/setup-gh-apps.mjs` fails when either installation lacks one.
