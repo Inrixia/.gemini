@@ -2,18 +2,16 @@
 // - Unlocks CodeGraph search flag after any codegraph MCP or CLI tool succeeds.
 // - Auto-formats edited/written files with Prettier when the project has a Prettier config
 //   (supports both Standalone Antigravity toolCall payload and Orca ACP stepIdx handoff).
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { EDIT_TOOLS, getEditTarget, lastEditMarkerPath } from "./pre-tool.mjs";
+import { EDIT_TOOLS, getEditTarget, isCodegraphToolCall, lastEditMarkerPath, unlockCodegraphSearch } from "./pre-tool.mjs";
 
 const claudeHooksUrl = pathToFileURL(join(homedir(), ".claude", "hooks")).href;
 const { isCodegraphCommand } = await import(`${claudeHooksUrl}/codegraph-first.mjs`);
 const { readHookInput, safeId } = await import(`${claudeHooksUrl}/hookIo.mjs`);
 const { formatFile } = await import(`${claudeHooksUrl}/prettier-format.mjs`);
-
-const CODEGRAPH_NAME = /codegraph/i;
 
 const done = () => {
   process.stdout.write("{}");
@@ -33,22 +31,15 @@ if (import.meta.main) {
   const convKey = safeId(payload.conversationId);
   const baseCwd = payload.cwd || payload.workspacePaths?.[0] || process.cwd();
 
-  const isCodegraphServer = String(args.ServerName ?? "").toLowerCase() === "codegraph";
-  const isCodegraphTool = CODEGRAPH_NAME.test(String(args.ToolName ?? ""));
-  const isLazyCodegraph = tool === "call_mcp_tool" && (isCodegraphServer || isCodegraphTool);
-  const isDirectCodegraph = CODEGRAPH_NAME.test(tool);
   const isShellTool = tool === "run_command" || tool === "shell";
   const shellCmd = String(args.CommandLine ?? args.command_line ?? args.command ?? "");
   const isCodegraphCli = isShellTool && isCodegraphCommand(shellCmd);
 
-  if (isDirectCodegraph || isLazyCodegraph || isCodegraphCli) {
+  // PostToolUse must never fail the tool call on temp state or marker errors.
+  if (isCodegraphToolCall(tool, args) || isCodegraphCli) {
     try {
-      const flagDir = join(tmpdir(), "agy-codegraph-first");
-      mkdirSync(flagDir, { recursive: true });
-      writeFileSync(join(flagDir, convKey), "");
-    } catch {
-      // Ignore
-    }
+      unlockCodegraphSearch(convKey);
+    } catch {}
     done();
   }
 
@@ -59,9 +50,7 @@ if (import.meta.main) {
     targetFile = getEditTarget(args, baseCwd);
     try {
       if (existsSync(markerPath)) unlinkSync(markerPath);
-    } catch {
-      // Ignore
-    }
+    } catch {}
   } else if (!tool && existsSync(markerPath)) {
     try {
       const saved = JSON.parse(readFileSync(markerPath, "utf8"));
@@ -69,9 +58,7 @@ if (import.meta.main) {
       if (payload.stepIdx == null || saved.stepIdx == null || payload.stepIdx === saved.stepIdx) {
         targetFile = saved.file;
       }
-    } catch {
-      // Ignore
-    }
+    } catch {}
   }
 
   if (targetFile && !payload.error) {

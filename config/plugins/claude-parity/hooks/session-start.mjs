@@ -13,11 +13,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const claudeHooksUrl = pathToFileURL(join(homedir(), ".claude", "hooks")).href;
-const { startBackgroundIndex } = await import(`${claudeHooksUrl}/codegraph-first.mjs`);
+const { codegraphQueryHint, startBackgroundIndex } = await import(`${claudeHooksUrl}/codegraph-first.mjs`);
 const { readHookInput } = await import(`${claudeHooksUrl}/hookIo.mjs`);
 
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n*/;
 const REDACT_CLEAN = `sed -E 's/("remoteControlHostname": *")[^"]*"/\\1REDACTED"/'`;
+
+const ponytailCacheDir = (home) => join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
 
 /** Return the highest semver subdirectory inside `cacheDir`, ignoring files, or null. */
 export const findLatestPonytailDir = (cacheDir) => {
@@ -90,7 +92,7 @@ const syncHardlinkDir = (srcDir, dstDir) => {
 
 const healHardlinks = (home) => {
   const geminiConfigDir = join(home, ".gemini", "config");
-  const appDataDir = process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+  const appDataDir = process.env.APPDATA || join(home, "AppData", "Roaming");
   const orcaConfigDir = join(appDataDir, "orca", "antigravity-chat", "config");
   if (!existsSync(geminiConfigDir) || !existsSync(orcaConfigDir)) return;
 
@@ -103,8 +105,7 @@ const healHardlinks = (home) => {
     syncHardlinkDir(join(home, ".agents", "skills", skillName), join(skillsDestDir, skillName));
   }
 
-  const ponytailCacheDir = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
-  const latestPonytailDir = findLatestPonytailDir(ponytailCacheDir);
+  const latestPonytailDir = findLatestPonytailDir(ponytailCacheDir(home));
   if (!latestPonytailDir) return;
 
   for (const skillName of ["ponytail", "ponytail-audit", "ponytail-debt", "ponytail-review"]) {
@@ -135,8 +136,7 @@ const ensureRepoConfig = (home) => {
 /** Read active Ponytail instructions from the latest cached plugin version, or null. */
 export const readPonytailNote = (home) => {
   try {
-    const ponytailCacheDir = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
-    const latestDir = findLatestPonytailDir(ponytailCacheDir);
+    const latestDir = findLatestPonytailDir(ponytailCacheDir(home));
     if (!latestDir) return null;
 
     const req = createRequire(import.meta.url);
@@ -210,8 +210,7 @@ if (import.meta.main) {
 
   if (gitRoot) {
     const status = `CodeGraph index for ${gitRoot} is building in the background (seconds).`;
-    const queryHint = `Query codegraph_explore (projectPath "${gitRoot}") or \`codegraph explore "<symbols or question>"\` before rg/fd.`;
-    notes.push(`${status} ${queryHint}`);
+    notes.push(`${status} Query ${codegraphQueryHint(gitRoot)} before rg/fd.`);
   }
 
   if (notes.length > 0) {

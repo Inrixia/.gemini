@@ -19,9 +19,14 @@ const { checkGh, checkPersonalGh, ghConfigDir, ghInvocations, hasBotGhConfigDir 
   `${claudeHooksUrl}/agent-gh-token.mjs`
 );
 const { checkShellFileIo } = await import(`${claudeHooksUrl}/bash-file-io.mjs`);
-const { CODEGRAPH_DB, ensureIndexed, isCodegraphCommand, isSearchCommand, searchGateReason } = await import(
-  `${claudeHooksUrl}/codegraph-first.mjs`
-);
+const {
+  builtIndexReason,
+  CODEGRAPH_DB,
+  ensureIndexed,
+  isCodegraphCommand,
+  isSearchCommand,
+  searchGateReason,
+} = await import(`${claudeHooksUrl}/codegraph-first.mjs`);
 const { findUp } = await import(`${claudeHooksUrl}/findUp.mjs`);
 const { check: checkGitGuardrails, checkPersonalGit, hasGitPush } = await import(
   `${claudeHooksUrl}/git-guardrails.mjs`
@@ -46,6 +51,7 @@ const SAFE_ENV_FILE = /^\.env\.(example|sample|template|test)$/i;
 const CREDENTIAL_DIR = /\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i;
 const GENERATED_FILE = /\.generated\.[^/]+$/i;
 const CODEGRAPH_NAME = /codegraph/i;
+const BACKSLASH = /\\/g;
 
 const respond = (obj) => {
   process.stdout.write(JSON.stringify(obj));
@@ -77,9 +83,24 @@ export const getEditTarget = (toolInput, baseCwd = process.cwd()) => {
 
 export const lastEditMarkerPath = (convKey) => join(tmpdir(), "agy-last-edit", `${convKey}.json`);
 
+const codegraphFlagPath = (convKey) => join(tmpdir(), "agy-codegraph-first", convKey);
+
+export const unlockCodegraphSearch = (convKey) => {
+  const flag = codegraphFlagPath(convKey);
+  mkdirSync(dirname(flag), { recursive: true });
+  writeFileSync(flag, "");
+};
+
+export const isCodegraphToolCall = (tool, args = {}) => {
+  const isCodegraphServer = String(args.ServerName ?? "").toLowerCase() === "codegraph";
+  const isCodegraphTool = CODEGRAPH_NAME.test(String(args.ToolName ?? ""));
+  const isLazyCodegraph = tool === "call_mcp_tool" && (isCodegraphServer || isCodegraphTool);
+  return CODEGRAPH_NAME.test(tool) || isLazyCodegraph;
+};
+
 const checkReadPath = (rawPath, cwd = process.cwd()) => {
   if (!rawPath) return null;
-  const normalizedPath = resolve(cwd, String(rawPath)).replace(/\\/g, "/");
+  const normalizedPath = resolve(cwd, String(rawPath)).replace(BACKSLASH, "/");
   const fileName = basename(normalizedPath);
 
   if (ENV_FILE.test(fileName) && !SAFE_ENV_FILE.test(fileName)) {
@@ -107,9 +128,6 @@ if (import.meta.main) {
   const convKey = safeId(payload.conversationId);
   const baseCwd = payload.cwd || payload.workspacePaths?.[0] || process.cwd();
 
-  const flagDir = join(tmpdir(), "agy-codegraph-first");
-  const flag = join(flagDir, convKey);
-
   // Sensitive path protection on file read tools
   if (READ_TOOLS.has(tool)) {
     const readPath = getReadTarget(args);
@@ -121,18 +139,13 @@ if (import.meta.main) {
   }
 
   // CodeGraph MCP tool calls (both eager `*codegraph*` and lazy ACP `call_mcp_tool` envelope)
-  const isCodegraphServer = String(args.ServerName ?? "").toLowerCase() === "codegraph";
-  const isCodegraphTool = CODEGRAPH_NAME.test(String(args.ToolName ?? ""));
-  const isLazyCodegraph = tool === "call_mcp_tool" && (isCodegraphServer || isCodegraphTool);
-
-  if (CODEGRAPH_NAME.test(tool) || isLazyCodegraph) {
-    const hasInnerArgs = isLazyCodegraph && typeof args.Arguments === "object" && args.Arguments !== null;
+  if (isCodegraphToolCall(tool, args)) {
+    const hasInnerArgs = tool === "call_mcp_tool" && typeof args.Arguments === "object" && args.Arguments !== null;
     const innerArgs = hasInnerArgs ? args.Arguments : args;
     const target = resolve(baseCwd, innerArgs.projectPath ?? innerArgs.path ?? ".");
     ensureIndexed(target);
 
-    mkdirSync(flagDir, { recursive: true });
-    writeFileSync(flag, "");
+    unlockCodegraphSearch(convKey);
     allow();
   }
 
@@ -140,7 +153,7 @@ if (import.meta.main) {
   if (EDIT_TOOLS.has(tool)) {
     const target = getEditTarget(args, baseCwd);
     if (target) {
-      const normalizedTarget = target.replace(/\\/g, "/");
+      const normalizedTarget = target.replace(BACKSLASH, "/");
       if (CREDENTIAL_DIR.test(normalizedTarget)) {
         deny("Modifying ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.");
       }
@@ -188,23 +201,20 @@ if (import.meta.main) {
     if (ioReason) deny(ioReason);
 
     // CodeGraph CLI or search gate inside git repos
-    const isCgCmd = isCodegraphCommand(cmd);
-    const isSearchCmd = isSearchCommand(cmd);
-    if (isCgCmd || isSearchCmd) {
+    const isCodegraphCli = isCodegraphCommand(cmd);
+    const isSearch = isSearchCommand(cmd);
+    if (isCodegraphCli || isSearch) {
       const { gitRoot, built } = ensureIndexed(cmdCwd);
-      if (built && !isCgCmd) {
-        deny(
-          `Built a CodeGraph index for ${gitRoot} just now. Query it first: codegraph_explore (projectPath "${gitRoot}") or \`codegraph explore "<symbols or question>"\`.`,
-        );
+      if (built && !isCodegraphCli) {
+        deny(builtIndexReason(gitRoot));
       }
-      if (isCgCmd) {
-        mkdirSync(flagDir, { recursive: true });
-        writeFileSync(flag, "");
+      if (isCodegraphCli) {
+        unlockCodegraphSearch(convKey);
         allow();
       }
       const missingGitIndex = Boolean(gitRoot && !existsSync(join(gitRoot, CODEGRAPH_DB)));
       const indexRoot = missingGitIndex ? null : (gitRoot ?? findUp(cmdCwd, CODEGRAPH_DB));
-      if (indexRoot && !existsSync(flag)) {
+      if (indexRoot && !existsSync(codegraphFlagPath(convKey))) {
         deny(searchGateReason(indexRoot, "rg/fd"));
       }
     }
