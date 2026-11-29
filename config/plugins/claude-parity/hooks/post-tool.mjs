@@ -1,134 +1,69 @@
 // Antigravity PostToolUse hook (claude-parity):
-// 1. Unlocks CodeGraph search flag after any codegraph MCP or CLI tool succeeds.
-// 2. Auto-formats edited/written files with Prettier when the project has a Prettier config
-//    (supports both Standalone Antigravity toolCall payload and Orca ACP stepIdx handoff).
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+// - Unlocks CodeGraph search flag after any codegraph MCP or CLI tool succeeds.
+// - Auto-formats edited/written files with Prettier when the project has a Prettier config
+//   (supports both Standalone Antigravity toolCall payload and Orca ACP stepIdx handoff).
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { EDIT_TOOLS, getEditTarget, isCodegraphToolCall, lastEditMarkerPath, unlockCodegraphSearch } from "./pre-tool.mjs";
 
-const CONFIGS = [
-  ".prettierrc",
-  ".prettierrc.json",
-  ".prettierrc.json5",
-  ".prettierrc.yaml",
-  ".prettierrc.yml",
-  ".prettierrc.toml",
-].concat(["js", "cjs", "mjs", "ts"].flatMap((ext) => [`.prettierrc.${ext}`, `prettier.config.${ext}`]));
-
-const EDIT_TOOLS = new Set([
-  "replace_file_content",
-  "multi_replace_file_content",
-  "write_to_file",
-  "create_file",
-  "edit_file",
-  "write_file",
-  "client_create_file",
-  "client_edit_file",
-]);
-
-const hasPrettierKey = (pkg) => {
-  try {
-    return "prettier" in JSON.parse(readFileSync(pkg, "utf8"));
-  } catch {
-    return false;
-  }
-};
-
-const safeId = (id) => String(id || "default").replace(/[^a-zA-Z0-9._-]/g, "_");
+const claudeHooksUrl = pathToFileURL(join(homedir(), ".claude", "hooks")).href;
+const { isCodegraphCommand } = await import(`${claudeHooksUrl}/codegraph-first.mjs`);
+const { readHookInput, safeId } = await import(`${claudeHooksUrl}/hookIo.mjs`);
+const { formatFile } = await import(`${claudeHooksUrl}/prettier-format.mjs`);
 
 const done = () => {
   process.stdout.write("{}");
   process.exit(0);
 };
 
-let raw = "";
-for await (const chunk of process.stdin) raw += chunk;
+if (import.meta.main) {
+  let payload = {};
+  try {
+    payload = await readHookInput();
+  } catch {
+    done();
+  }
 
-let payload = {};
-try {
-  payload = JSON.parse(raw.replace(/^\uFEFF/, ""));
-} catch {
+  const tool = payload.toolCall?.name ?? "";
+  const args = payload.toolCall?.args ?? {};
+  const convKey = safeId(payload.conversationId);
+  const baseCwd = payload.cwd || payload.workspacePaths?.[0] || process.cwd();
+
+  const isShellTool = tool === "run_command" || tool === "shell";
+  const shellCmd = String(args.CommandLine ?? args.command_line ?? args.command ?? "");
+  const isCodegraphCli = isShellTool && isCodegraphCommand(shellCmd);
+
+  // PostToolUse must never fail the tool call on temp state or marker errors.
+  if (isCodegraphToolCall(tool, args) || isCodegraphCli) {
+    try {
+      unlockCodegraphSearch(convKey);
+    } catch {}
+    done();
+  }
+
+  let targetFile = null;
+  const markerPath = lastEditMarkerPath(convKey);
+
+  if (EDIT_TOOLS.has(tool)) {
+    targetFile = getEditTarget(args, baseCwd);
+    try {
+      if (existsSync(markerPath)) unlinkSync(markerPath);
+    } catch {}
+  } else if (!tool && existsSync(markerPath)) {
+    try {
+      const saved = JSON.parse(readFileSync(markerPath, "utf8"));
+      unlinkSync(markerPath);
+      if (payload.stepIdx == null || saved.stepIdx == null || payload.stepIdx === saved.stepIdx) {
+        targetFile = saved.file;
+      }
+    } catch {}
+  }
+
+  if (targetFile && !payload.error) {
+    formatFile(targetFile);
+  }
+
   done();
 }
-
-const tool = payload.toolCall?.name ?? "";
-const args = payload.toolCall?.args ?? {};
-const convKey = safeId(payload.conversationId);
-
-const isLazyCodegraph =
-  tool === "call_mcp_tool" &&
-  (String(args.ServerName ?? "").toLowerCase() === "codegraph" || /codegraph/i.test(String(args.ToolName ?? "")));
-
-if (
-  /codegraph/i.test(tool) ||
-  isLazyCodegraph ||
-  ((tool === "run_command" || tool === "shell") && /^\s*codegraph(\.cmd|\.exe)?\s/i.test(args.CommandLine ?? args.command ?? ""))
-) {
-  try {
-    const flagDir = join(tmpdir(), "agy-codegraph-first");
-    mkdirSync(flagDir, { recursive: true });
-    writeFileSync(join(flagDir, convKey), "");
-  } catch {
-    // Ignore
-  }
-  done();
-}
-
-let targetFile = null;
-const markerPath = join(tmpdir(), "agy-last-edit", `${convKey}.json`);
-
-if (EDIT_TOOLS.has(tool)) {
-  targetFile = args.Path ?? args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? null;
-  try {
-    if (existsSync(markerPath)) unlinkSync(markerPath);
-  } catch {
-    // Ignore
-  }
-} else if (!tool && existsSync(markerPath)) {
-  try {
-    const saved = JSON.parse(readFileSync(markerPath, "utf8"));
-    unlinkSync(markerPath);
-    if (!payload.stepIdx || !saved.stepIdx || payload.stepIdx === saved.stepIdx) {
-      targetFile = saved.file;
-    }
-  } catch {
-    // Ignore
-  }
-}
-
-if (targetFile && !payload.error) {
-  if (/[\\/](node_modules|\.git)[\\/]/.test(targetFile) || !existsSync(targetFile)) done();
-
-  let root = dirname(targetFile);
-  for (;;) {
-    if (CONFIGS.some((c) => existsSync(join(root, c))) || hasPrettierKey(join(root, "package.json"))) break;
-    const up = dirname(root);
-    if (up === root || existsSync(join(root, ".git"))) done();
-    root = up;
-  }
-
-  let pkgPath;
-  try {
-    pkgPath = createRequire(join(root, "noop.js")).resolve("prettier/package.json");
-  } catch {
-    pkgPath = join(dirname(process.execPath), "node_modules", "prettier", "package.json");
-    if (!existsSync(pkgPath)) done();
-  }
-
-  try {
-    const { bin } = JSON.parse(readFileSync(pkgPath, "utf8"));
-    const binPath = join(dirname(pkgPath), typeof bin === "string" ? bin : bin.prettier);
-    execFileSync(process.execPath, [binPath, "--write", "--ignore-unknown", "--log-level", "silent", targetFile], {
-      cwd: root,
-      stdio: "ignore",
-      windowsHide: true,
-      timeout: 15000,
-    });
-  } catch {
-    // Leave as-is on mid-edit syntax error
-  }
-}
-
-done();
