@@ -1,14 +1,14 @@
 // Antigravity PreToolUse hook (claude-parity):
 // Mirrors ~/.claude/settings.json & ~/.claude/hooks/{codegraph-first.mjs,bash-file-io.mjs,agent-gh-token.mjs}:
-// 1. Sensitive path guard (.env, ~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh-agent-bots, *.generated.*) on file read tools.
-// 2. CodeGraph-first indexing & search gate in git repos/worktrees before rg/grep/fd/find
-//    (supports eager MCP, lazy ACP call_mcp_tool, and CLI `codegraph explore`).
-// 3. Shell file-I/O guard on run_command/shell (directing single-file reads/edits/writes to view_file,
-//    replace_file_content, write_to_file while allowing orca, codegraph, rg, fd, sg, jq, bulk ops).
-// 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
-// 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
-// 6. Refreshes the Gemini bot's gh token; asks before gh pr merge; denies the user's gh/git credentials.
-// 7. Denies code edits until code-design, code-readability and the file's language skills are loaded (~/.claude/hooks/skills-first.mjs).
+// - Sensitive path guard (.env, ~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh-agent-bots, *.generated.*) on file read tools.
+// - CodeGraph-first indexing & search gate in git repos/worktrees before rg/grep/fd/find
+//   (supports eager MCP, lazy ACP call_mcp_tool, and CLI `codegraph explore`).
+// - Shell file-I/O guard on run_command/shell (directing single-file reads/edits/writes to view_file,
+//   replace_file_content, write_to_file while allowing orca, codegraph, rg, fd, sg, jq, bulk ops).
+// - Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
+// - Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
+// - Refreshes the Gemini bot's gh token; asks before gh pr merge; denies the user's gh/git credentials.
+// - Denies code edits until code-design, code-readability and the file's language skills are loaded (~/.claude/hooks/skills-first.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -16,16 +16,13 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Destructive-git guard shared with Claude Code (single source).
-const { check: checkGitGuardrails, checkPersonalGit } = await import(
-  pathToFileURL(join(homedir(), ".claude", "hooks", "git-guardrails.mjs")).href
-);
+const claudeHooksUrl = pathToFileURL(join(homedir(), ".claude", "hooks")).href;
+const { check: checkGitGuardrails, checkPersonalGit } = await import(`${claudeHooksUrl}/git-guardrails.mjs`);
 const { BOT_GH_CONFIG_DIR, checkGh, checkPersonalGh, ghConfigDir, ghInvocations } = await import(
-  pathToFileURL(join(homedir(), ".claude", "hooks", "agent-gh-token.mjs")).href
+  `${claudeHooksUrl}/agent-gh-token.mjs`
 );
-const { checkEdit, recordLoad } = await import(
-  pathToFileURL(join(homedir(), ".claude", "hooks", "skills-first.mjs")).href
-);
-const { findUp } = await import(pathToFileURL(join(homedir(), ".claude", "hooks", "findUp.mjs")).href);
+const { checkEdit, recordLoad } = await import(`${claudeHooksUrl}/skills-first.mjs`);
+const { findUp } = await import(`${claudeHooksUrl}/findUp.mjs`);
 
 const SEARCH_CMD = /^\s*(rg|grep|egrep|fd|find|git\s+grep|Select-String)\s/i;
 const CODEGRAPH_CMD = /^\s*codegraph(\.cmd|\.exe)?\s/i;
@@ -65,17 +62,35 @@ const ask = (reason) => respond({ decision: "ask", reason });
 
 const safeId = (id) => String(id || "default").replace(/[^a-zA-Z0-9._-]/g, "_");
 
+const ENV_FILE = /^\.env(\..+)?$/i;
+const SAFE_ENV_FILE = /^\.env\.(example|sample|template|test)$/i;
+const CREDENTIAL_DIR = /\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i;
+const GENERATED_FILE = /\.generated\.[^/]+$/i;
+
+const ORCA_CMD = /^\s*(orca|orca\.exe|orca\.cmd|orca-dev)\b/i;
+const HAS_GLOB = /[*?]/;
+const SUBSHELL_OR_GLOB = /[*?]|\$\(|`/;
+const SED_IN_PLACE_FLAG = /^-[a-zA-Z]*i/;
+const SED_SCRIPT_FLAG = /^-[a-zA-Z]*[ef]$/;
+const CODEGRAPH_NAME = /codegraph/i;
+
+const FILE_READERS = new Set(["cat", "nl", "less", "more", "type", "gc", "get-content"]);
+const SLICE_READERS = new Set(["head", "tail"]);
+const STDOUT_WRITERS = new Set(["echo", "printf", "write-output"]);
+const PS_FILE_WRITERS = new Set(["set-content", "sc", "out-file"]);
+
 function isDeniedReadPath(rawPath, cwd = process.cwd()) {
   if (!rawPath) return false;
-  const norm = resolve(cwd, String(rawPath)).replace(/\\/g, "/");
-  const base = basename(norm);
-  if (/^\.env(\..+)?$/i.test(base) && !/^\.env\.(example|sample|template|test)$/i.test(base)) {
+  const normalizedPath = resolve(cwd, String(rawPath)).replace(/\\/g, "/");
+  const fileName = basename(normalizedPath);
+
+  if (ENV_FILE.test(fileName) && !SAFE_ENV_FILE.test(fileName)) {
     return "Reading .env files is blocked by security policy.";
   }
-  if (/\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i.test(norm)) {
+  if (CREDENTIAL_DIR.test(normalizedPath)) {
     return "Reading ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.";
   }
-  if (/\.generated\.[^/]+$/i.test(base)) {
+  if (GENERATED_FILE.test(fileName)) {
     return "Reading *.generated.* files is blocked; inspect source definitions instead.";
   }
   return null;
@@ -88,15 +103,16 @@ const nonFlagArgs = (stage) =>
     .trim()
     .split(/\s+/)
     .slice(1)
-    .filter((a) => a && a !== "<" && !a.startsWith("-") && !/^\d+$/.test(a));
+    .filter((arg) => arg && arg !== "<" && !arg.startsWith("-") && !/^\d+$/.test(arg));
 
-const isBulk = (stage, files) => /[*?]|\$\(|`/.test(stage) || files.length > 2;
+const isBulk = (stage, files) => SUBSHELL_OR_GLOB.test(stage) || files.length > 2;
 
 export function checkShellFileIo(cmd) {
-  if (/^\s*(orca|orca\.exe|orca\.cmd|orca-dev)\b/i.test(cmd)) return null;
+  if (ORCA_CMD.test(cmd)) return null;
   if (INLINE_CODE.test(cmd) && FILE_IO.test(cmd)) {
     return `Inline script doing file I/O. ${READ_HINT} To change files: replace_file_content/write_to_file, or write a script file first and run it.`;
   }
+
   const masked = cmd.replace(HEREDOC, "<<H$3").replace(QUOTED, "Q");
   for (const segment of masked.split(/&&|\|\||[;\n]/)) {
     const trimmedSeg = segment.trim();
@@ -106,30 +122,50 @@ export function checkShellFileIo(cmd) {
     const name = rawName.toLowerCase();
     const args = stage.split(/\s+/).slice(1);
 
-    if (["cat", "nl", "less", "more", "type", "gc", "get-content"].includes(name)) {
+    if (FILE_READERS.has(name)) {
       if (REDIRECT_OUT.test(stage)) return `Shell write to a file. ${WRITE_HINT}`;
-      if (!hasPipe && nonFlagArgs(stage).length === 1 && !/[*?]/.test(stage)) {
-        return `Shell single-file read. ${READ_HINT}`;
-      }
-    } else if (["head", "tail"].includes(name)) {
+      const isSingleFileRead = !hasPipe && nonFlagArgs(stage).length === 1 && !HAS_GLOB.test(stage);
+      if (isSingleFileRead) return `Shell single-file read. ${READ_HINT}`;
+      continue;
+    }
+
+    if (SLICE_READERS.has(name)) {
       if (!hasPipe && nonFlagArgs(stage).length) return `Shell file read. ${READ_HINT}`;
-    } else if (["echo", "printf", "write-output"].includes(name)) {
+      continue;
+    }
+
+    if (STDOUT_WRITERS.has(name)) {
       if (REDIRECT_OUT.test(stage)) return `Shell write to a file. ${WRITE_HINT}`;
-    } else if (["set-content", "sc", "out-file"].includes(name)) {
-      if (!/[*?]/.test(stage)) return `Shell write to a file. ${WRITE_HINT}`;
-    } else if (name === "sed" || name === "perl") {
-      const inPlace = args.some((a) => /^-[a-zA-Z]*i/.test(a) || a === "--in-place");
-      let hasScript = false;
+      continue;
+    }
+
+    if (PS_FILE_WRITERS.has(name)) {
+      if (!HAS_GLOB.test(stage)) return `Shell write to a file. ${WRITE_HINT}`;
+      continue;
+    }
+
+    if (name === "sed" || name === "perl") {
+      const isInPlace = args.some((arg) => SED_IN_PLACE_FLAG.test(arg) || arg === "--in-place");
+
+      let hasScriptFlag = false;
       const operands = [];
       for (let i = 0; i < args.length; i++) {
-        if (/^-[a-zA-Z]*[ef]$/.test(args[i]) || args[i] === "--expression") hasScript = !!++i;
-        else if (!args[i].startsWith("-")) operands.push(args[i]);
+        const arg = args[i];
+        if (SED_SCRIPT_FLAG.test(arg) || arg === "--expression") {
+          hasScriptFlag = true;
+          i++;
+        } else if (!arg.startsWith("-")) {
+          operands.push(arg);
+        }
       }
-      const files = hasScript ? operands : operands.slice(1);
-      if (inPlace && !isBulk(stage, files)) return `Shell in-place edit. ${EDIT_HINT}`;
-      if (!inPlace && name === "sed" && !hasPipe && files.length) return `Shell file read via sed. ${READ_HINT}`;
+
+      const files = hasScriptFlag ? operands : operands.slice(1);
+      const isSingleSedRead = !isInPlace && name === "sed" && !hasPipe && files.length > 0;
+      if (isInPlace && !isBulk(stage, files)) return `Shell in-place edit. ${EDIT_HINT}`;
+      if (isSingleSedRead) return `Shell file read via sed. ${READ_HINT}`;
     }
   }
+
   return null;
 }
 
@@ -151,41 +187,48 @@ const baseCwd = payload.cwd || payload.workspacePaths?.[0] || process.cwd();
 const flagDir = join(tmpdir(), "agy-codegraph-first");
 const flag = join(flagDir, convKey);
 
-// 1. Sensitive path protection on file read tools
+// Sensitive path protection on file read tools
 if (READ_TOOLS.has(tool)) {
   const readPath = args.Path ?? args.AbsolutePath ?? args.absolute_path ?? args.FilePath ?? args.file_path ?? args.path;
   const deniedReason = isDeniedReadPath(readPath, baseCwd);
   if (deniedReason) deny(deniedReason);
+
   if (readPath) recordLoad(convKey, { path: resolve(baseCwd, String(readPath)) });
   allow();
 }
 
-// 2. CodeGraph MCP tool calls (both eager `*codegraph*` and lazy ACP `call_mcp_tool` envelope)
-const isLazyCodegraph =
-  tool === "call_mcp_tool" &&
-  (String(args.ServerName ?? "").toLowerCase() === "codegraph" || /codegraph/i.test(String(args.ToolName ?? "")));
-if (/codegraph/i.test(tool) || isLazyCodegraph) {
-  const innerArgs = isLazyCodegraph && typeof args.Arguments === "object" && args.Arguments ? args.Arguments : args;
+// CodeGraph MCP tool calls (both eager `*codegraph*` and lazy ACP `call_mcp_tool` envelope)
+const isCodegraphServer = String(args.ServerName ?? "").toLowerCase() === "codegraph";
+const isCodegraphTool = CODEGRAPH_NAME.test(String(args.ToolName ?? ""));
+const isLazyCodegraph = tool === "call_mcp_tool" && (isCodegraphServer || isCodegraphTool);
+
+if (CODEGRAPH_NAME.test(tool) || isLazyCodegraph) {
+  const hasInnerArgs = isLazyCodegraph && typeof args.Arguments === "object" && args.Arguments;
+  const innerArgs = hasInnerArgs ? args.Arguments : args;
   const target = resolve(baseCwd, innerArgs.projectPath ?? innerArgs.path ?? ".");
-  const git = findUp(target, ".git");
-  if (git && !existsSync(join(git, DB)) && existsSync(CLI)) {
-    spawnSync(process.execPath, [CLI, "init", "-y", "--local-only", git], { stdio: "ignore", windowsHide: true });
+  const gitRoot = findUp(target, ".git");
+
+  if (gitRoot && !existsSync(join(gitRoot, DB)) && existsSync(CLI)) {
+    spawnSync(process.execPath, [CLI, "init", "-y", "--local-only", gitRoot], { stdio: "ignore", windowsHide: true });
   }
+
   mkdirSync(flagDir, { recursive: true });
   writeFileSync(flag, "");
   allow();
 }
 
-// 3. File edit/write tools: block credential edits & record target path for PostToolUse Prettier
+// File edit/write tools: block credential edits & record target path for PostToolUse Prettier
 if (EDIT_TOOLS.has(tool)) {
   const rawTarget = args.Path ?? args.TargetFile ?? args.target_file ?? args.FilePath ?? args.file_path ?? args.path ?? "";
   if (rawTarget) {
-    const normTarget = resolve(baseCwd, String(rawTarget)).replace(/\\/g, "/");
-    if (/\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i.test(normTarget)) {
+    const normalizedTarget = resolve(baseCwd, String(rawTarget)).replace(/\\/g, "/");
+    if (CREDENTIAL_DIR.test(normalizedTarget)) {
       deny("Modifying ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.");
     }
-    const skillsReason = checkEdit(convKey, normTarget, "gemini");
+
+    const skillsReason = checkEdit(convKey, normalizedTarget, "gemini");
     if (skillsReason) deny(skillsReason);
+
     try {
       const editDir = join(tmpdir(), "agy-last-edit");
       mkdirSync(editDir, { recursive: true });
@@ -200,7 +243,7 @@ if (EDIT_TOOLS.has(tool)) {
   allow();
 }
 
-// 4. Shell commands (run_command / shell)
+// Shell commands (run_command / shell)
 if (tool === "run_command" || tool === "shell") {
   const cmd = String(args.CommandLine ?? args.command_line ?? args.command ?? "");
   const cmdCwd = resolve(baseCwd, args.Cwd ?? args.cwd ?? ".");

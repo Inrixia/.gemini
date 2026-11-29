@@ -1,10 +1,10 @@
 // Antigravity SessionStart & ACP PreInvocation(1) hook (claude-parity):
-// 1. Self-heals NTFS hardlinks between ~/.gemini/config and %APPDATA%/orca/antigravity-chat/config
-//    in case an external editor's atomic save unlinked one side.
-//    Also sets the per-clone hostname redaction filter (.gitattributes) in ~/.claude and ~/.gemini.
-// 2. Auto-indexes the workspace's git repository in the background with CodeGraph if unindexed.
-// 3. On Standalone SessionStart, injects Ultracave + Ponytail instructions dynamically
-//    (in Orca ACP PreInvocation, GEMINI.md already carries ULTRACAVE + PONYTAIL and ACP ignores injectSteps).
+// - Self-heals NTFS hardlinks between ~/.gemini/config and %APPDATA%/orca/antigravity-chat/config
+//   in case an external editor's atomic save unlinked one side.
+//   Also sets the per-clone hostname redaction filter (.gitattributes) in ~/.claude and ~/.gemini.
+// - Auto-indexes the workspace's git repository in the background with CodeGraph if unindexed.
+// - On Standalone SessionStart, injects Ultracave + Ponytail instructions dynamically
+//   (in Orca ACP PreInvocation, GEMINI.md already carries ULTRACAVE + PONYTAIL and ACP ignores injectSteps).
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,51 +14,63 @@ import { pathToFileURL } from "node:url";
 
 const { findUp } = await import(pathToFileURL(join(homedir(), ".claude", "hooks", "findUp.mjs")).href);
 
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n*/;
+
 function syncHardlinkDir(srcDir, dstDir) {
   if (!existsSync(srcDir)) return;
   mkdirSync(dstDir, { recursive: true });
+
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
-    const s = join(srcDir, entry.name);
-    const d = join(dstDir, entry.name);
+    const sourcePath = join(srcDir, entry.name);
+    const linkedPath = join(dstDir, entry.name);
+
     if (entry.isDirectory()) {
-      syncHardlinkDir(s, d);
-    } else if (entry.isFile()) {
-      try {
-        if (!existsSync(d)) {
-          linkSync(s, d);
-        } else if (statSync(s).ino !== statSync(d).ino) {
-          unlinkSync(d);
-          linkSync(s, d);
-        }
-      } catch {
-        // Ignore transient lock errors
+      syncHardlinkDir(sourcePath, linkedPath);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+
+    try {
+      if (!existsSync(linkedPath)) {
+        linkSync(sourcePath, linkedPath);
+      } else if (statSync(sourcePath).ino !== statSync(linkedPath).ino) {
+        unlinkSync(linkedPath);
+        linkSync(sourcePath, linkedPath);
       }
+    } catch {
+      // Ignore transient lock errors
     }
   }
 }
 
 function healHardlinks(home) {
-  const stdCfg = join(home, ".gemini", "config");
-  const orcaCfg = join(home, "AppData", "Roaming", "orca", "antigravity-chat", "config");
-  if (!existsSync(stdCfg) || !existsSync(orcaCfg)) return;
-  for (const name of ["config.json", "mcp_config.json", "hooks.json", "skills.json"]) {
-    const a = join(stdCfg, name);
-    const b = join(orcaCfg, name);
+  const geminiConfigDir = join(home, ".gemini", "config");
+  const orcaConfigDir = join(home, "AppData", "Roaming", "orca", "antigravity-chat", "config");
+  if (!existsSync(geminiConfigDir) || !existsSync(orcaConfigDir)) return;
+
+  for (const fileName of ["config.json", "mcp_config.json", "hooks.json", "skills.json"]) {
+    const geminiFile = join(geminiConfigDir, fileName);
+    const orcaFile = join(orcaConfigDir, fileName);
+
     try {
-      if (existsSync(a) && !existsSync(b)) {
-        linkSync(a, b);
-      } else if (!existsSync(a) && existsSync(b)) {
-        linkSync(b, a);
-      } else if (existsSync(a) && existsSync(b)) {
-        const sa = statSync(a);
-        const sb = statSync(b);
-        if (sa.ino && sb.ino && sa.ino !== sb.ino) {
-          if (sa.mtimeMs >= sb.mtimeMs) {
-            unlinkSync(b);
-            linkSync(a, b);
+      const hasGeminiFile = existsSync(geminiFile);
+      const hasOrcaFile = existsSync(orcaFile);
+
+      if (hasGeminiFile && !hasOrcaFile) {
+        linkSync(geminiFile, orcaFile);
+      } else if (!hasGeminiFile && hasOrcaFile) {
+        linkSync(orcaFile, geminiFile);
+      } else if (hasGeminiFile && hasOrcaFile) {
+        const geminiStat = statSync(geminiFile);
+        const orcaStat = statSync(orcaFile);
+
+        if (geminiStat.ino && orcaStat.ino && geminiStat.ino !== orcaStat.ino) {
+          if (geminiStat.mtimeMs >= orcaStat.mtimeMs) {
+            unlinkSync(orcaFile);
+            linkSync(geminiFile, orcaFile);
           } else {
-            unlinkSync(a);
-            linkSync(b, a);
+            unlinkSync(geminiFile);
+            linkSync(orcaFile, geminiFile);
           }
         }
       }
@@ -67,18 +79,19 @@ function healHardlinks(home) {
     }
   }
 
-  const skillsDst = join(stdCfg, "skills");
-  for (const s of ["orca-cli", "orca-computer-use", "orchestration", "caveman-cloud"]) {
-    syncHardlinkDir(join(home, ".agents", "skills", s), join(skillsDst, s));
+  const skillsDestDir = join(geminiConfigDir, "skills");
+  for (const skillName of ["orca-cli", "orca-computer-use", "orchestration", "caveman-cloud"]) {
+    syncHardlinkDir(join(home, ".agents", "skills", skillName), join(skillsDestDir, skillName));
   }
-  const ptBase = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
-  if (existsSync(ptBase)) {
-    const latest = readdirSync(ptBase).sort().at(-1);
-    if (latest) {
-      for (const s of ["ponytail", "ponytail-audit", "ponytail-debt", "ponytail-review"]) {
-        syncHardlinkDir(join(ptBase, latest, "skills", s), join(skillsDst, s));
-      }
-    }
+
+  const ponytailCacheDir = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
+  if (!existsSync(ponytailCacheDir)) return;
+
+  const latestVersion = readdirSync(ponytailCacheDir).sort().at(-1);
+  if (!latestVersion) return;
+
+  for (const skillName of ["ponytail", "ponytail-audit", "ponytail-debt", "ponytail-review"]) {
+    syncHardlinkDir(join(ponytailCacheDir, latestVersion, "skills", skillName), join(skillsDestDir, skillName));
   }
 }
 
@@ -90,10 +103,13 @@ function ensureRepoConfig(home) {
     try {
       if (!existsSync(join(repo, ".gitattributes"))) continue;
       if (readFileSync(join(repo, ".git", "config"), "utf8").includes('[filter "redact-hostname"]')) continue;
-      const set = (key, value) =>
-        execFileSync("git", ["-C", repo, "config", "--local", key, value], { stdio: "ignore", windowsHide: true, timeout: 5000 });
-      set("filter.redact-hostname.clean", REDACT_CLEAN);
-      set("filter.redact-hostname.smudge", "cat");
+
+      const gitOptions = { stdio: "ignore", windowsHide: true, timeout: 5000 };
+      const setGitConfig = (key, value) => {
+        execFileSync("git", ["-C", repo, "config", "--local", key, value], gitOptions);
+      };
+      setGitConfig("filter.redact-hostname.clean", REDACT_CLEAN);
+      setGitConfig("filter.redact-hostname.smudge", "cat");
     } catch {
       // Not a git clone, or git unavailable
     }
@@ -126,6 +142,7 @@ const startDir = payload.cwd || payload.workspacePaths?.[0] || process.cwd();
 const gitRoot = startDir ? findUp(startDir, ".git") : null;
 const codegraphCli = join(dirname(process.execPath), "node_modules", "@colbymchenry", "codegraph", "npm-shim.js");
 let startedIndex = false;
+
 if (gitRoot && !existsSync(join(gitRoot, ".codegraph", "codegraph.db")) && existsSync(codegraphCli)) {
   try {
     mkdirSync(dirname(join(gitRoot, ".codegraph")), { recursive: true });
@@ -148,38 +165,37 @@ if (isAcpPreInvocation) {
 
 const notes = [];
 
-// 1. Ultracave session injection (Standalone Antigravity SessionStart)
+// Ultracave session injection (Standalone Antigravity SessionStart)
 const ultracavePaths = [
   join(home, ".gemini", "config", "skills", "ultracave", "SKILL.md"),
   join(home, ".claude", "skills", "ultracave", "SKILL.md"),
 ];
-for (const p of ultracavePaths) {
-  if (existsSync(p)) {
-    try {
-      const content = readFileSync(p, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n*/, "").trim();
-      if (content) notes.push(`ULTRACAVE ACTIVE for whole session:\n\n${content}`);
-      break;
-    } catch {
-      // Ignore read errors
-    }
+for (const ultracavePath of ultracavePaths) {
+  if (!existsSync(ultracavePath)) continue;
+  try {
+    const content = readFileSync(ultracavePath, "utf8").replace(FRONTMATTER, "").trim();
+    if (content) notes.push(`ULTRACAVE ACTIVE for whole session:\n\n${content}`);
+    break;
+  } catch {
+    // Ignore read errors
   }
 }
 
-// 2. Ponytail mode sync (reads ~/.claude/.ponytail-active and latest cached ponytail hooks)
+// Ponytail mode sync (reads ~/.claude/.ponytail-active and latest cached ponytail hooks)
 try {
-  const ptBase = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
-  if (existsSync(ptBase)) {
-    const versions = readdirSync(ptBase).sort();
-    const latest = versions.at(-1);
-    if (latest) {
+  const ponytailCacheDir = join(home, ".claude", "plugins", "cache", "ponytail", "ponytail");
+  if (existsSync(ponytailCacheDir)) {
+    const versions = readdirSync(ponytailCacheDir).sort();
+    const latestVersion = versions.at(-1);
+    if (latestVersion) {
       const req = createRequire(import.meta.url);
-      const hooksDir = join(ptBase, latest, "hooks");
+      const hooksDir = join(ponytailCacheDir, latestVersion, "hooks");
       const { readMode } = req(join(hooksDir, "ponytail-runtime.js"));
       const { getPonytailInstructions } = req(join(hooksDir, "ponytail-instructions.js"));
       const mode = readMode();
       if (mode && mode !== "off") {
-        const ptText = getPonytailInstructions(mode);
-        if (ptText) notes.push(ptText.trim());
+        const ponytailText = getPonytailInstructions(mode);
+        if (ponytailText) notes.push(ponytailText.trim());
       }
     }
   }
@@ -188,9 +204,9 @@ try {
 }
 
 if (startedIndex && gitRoot) {
-  notes.push(
-    `CodeGraph index for ${gitRoot} is building in the background (seconds). Query codegraph_explore (projectPath "${gitRoot}") or \`codegraph explore "<symbols or question>"\` before rg/fd.`,
-  );
+  const status = `CodeGraph index for ${gitRoot} is building in the background (seconds).`;
+  const queryHint = `Query codegraph_explore (projectPath "${gitRoot}") or \`codegraph explore "<symbols or question>"\` before rg/fd.`;
+  notes.push(`${status} ${queryHint}`);
 }
 
 if (notes.length > 0) {
