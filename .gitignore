@@ -9,6 +9,8 @@
 !/settings.json
 !/package.json
 !/package-lock.json
+!/vitest.config.mjs
+!/.github/
 
 !/config/
 /config/*
