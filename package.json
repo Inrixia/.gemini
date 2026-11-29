@@ -2,9 +2,13 @@
   "name": "gemini-config",
   "private": true,
   "scripts": {
-    "test": "vitest run --dir config/plugins/claude-parity/hooks"
+    "test": "vitest run --dir config/plugins/claude-parity/hooks",
+    "test:coverage": "vitest run --dir config/plugins/claude-parity/hooks --coverage",
+    "test:coverage:ci": "vitest run --dir config/plugins/claude-parity/hooks --coverage --reporter=default --reporter=json --outputFile.json=coverage/test-results.json"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "prettier": "3.10.1",
     "vitest": "5.1.2"
   }
 }

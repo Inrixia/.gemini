@@ -8,7 +8,9 @@
 !/GEMINI.md
 !/settings.json
 !/package.json
-!/package-lock.json
+!/pnpm-lock.yaml
+!/vitest.config.mjs
+!/.github/
 
 !/config/
 /config/*
