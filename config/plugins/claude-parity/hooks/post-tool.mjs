@@ -1,7 +1,7 @@
 // Antigravity PostToolUse hook (claude-parity):
-// 1. Unlocks CodeGraph search flag after any codegraph MCP or CLI tool succeeds.
-// 2. Auto-formats edited/written files with Prettier when the project has a Prettier config
-//    (supports both Standalone Antigravity toolCall payload and Orca ACP stepIdx handoff).
+// - Unlocks CodeGraph search flag after any codegraph MCP or CLI tool succeeds.
+// - Auto-formats edited/written files with Prettier when the project has a Prettier config
+//   (supports both Standalone Antigravity toolCall payload and Orca ACP stepIdx handoff).
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,6 +27,10 @@ const EDIT_TOOLS = new Set([
   "client_create_file",
   "client_edit_file",
 ]);
+
+const CODEGRAPH_NAME = /codegraph/i;
+const CODEGRAPH_CMD = /^\s*codegraph(\.cmd|\.exe)?\s/i;
+const IGNORED_PATH = /[\\/](node_modules|\.git)[\\/]/;
 
 const hasPrettierKey = (pkg) => {
   try {
@@ -57,15 +61,14 @@ const tool = payload.toolCall?.name ?? "";
 const args = payload.toolCall?.args ?? {};
 const convKey = safeId(payload.conversationId);
 
-const isLazyCodegraph =
-  tool === "call_mcp_tool" &&
-  (String(args.ServerName ?? "").toLowerCase() === "codegraph" || /codegraph/i.test(String(args.ToolName ?? "")));
+const isCodegraphServer = String(args.ServerName ?? "").toLowerCase() === "codegraph";
+const isCodegraphTool = CODEGRAPH_NAME.test(String(args.ToolName ?? ""));
+const isLazyCodegraph = tool === "call_mcp_tool" && (isCodegraphServer || isCodegraphTool);
+const isDirectCodegraph = CODEGRAPH_NAME.test(tool);
+const isShellTool = tool === "run_command" || tool === "shell";
+const isCodegraphCli = isShellTool && CODEGRAPH_CMD.test(args.CommandLine ?? args.command ?? "");
 
-if (
-  /codegraph/i.test(tool) ||
-  isLazyCodegraph ||
-  ((tool === "run_command" || tool === "shell") && /^\s*codegraph(\.cmd|\.exe)?\s/i.test(args.CommandLine ?? args.command ?? ""))
-) {
+if (isDirectCodegraph || isLazyCodegraph || isCodegraphCli) {
   try {
     const flagDir = join(tmpdir(), "agy-codegraph-first");
     mkdirSync(flagDir, { recursive: true });
@@ -99,7 +102,7 @@ if (EDIT_TOOLS.has(tool)) {
 }
 
 if (targetFile && !payload.error) {
-  if (/[\\/](node_modules|\.git)[\\/]/.test(targetFile) || !existsSync(targetFile)) done();
+  if (IGNORED_PATH.test(targetFile) || !existsSync(targetFile)) done();
 
   let root = dirname(targetFile);
   for (;;) {

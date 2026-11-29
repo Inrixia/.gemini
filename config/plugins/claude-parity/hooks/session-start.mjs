@@ -16,7 +16,7 @@ const { findUp } = await import(pathToFileURL(join(homedir(), ".claude", "hooks"
 
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n*/;
 
-function syncHardlinkDir(srcDir, dstDir) {
+const syncHardlinkDir = (srcDir, dstDir) => {
   if (!existsSync(srcDir)) return;
   mkdirSync(dstDir, { recursive: true });
 
@@ -43,7 +43,7 @@ function syncHardlinkDir(srcDir, dstDir) {
   }
 }
 
-function healHardlinks(home) {
+const healHardlinks = (home) => {
   const geminiConfigDir = join(home, ".gemini", "config");
   const orcaConfigDir = join(home, "AppData", "Roaming", "orca", "antigravity-chat", "config");
   if (!existsSync(geminiConfigDir) || !existsSync(orcaConfigDir)) return;
@@ -98,7 +98,7 @@ function healHardlinks(home) {
 // Public config repos: git config is per clone, so re-apply the .gitattributes hostname-redaction
 // filter wherever it is missing.
 const REDACT_CLEAN = `sed -E 's/("remoteControlHostname": *")[^"]*"/\\1REDACTED"/'`;
-function ensureRepoConfig(home) {
+const ensureRepoConfig = (home) => {
   for (const repo of [join(home, ".claude"), join(home, ".gemini")]) {
     try {
       if (!existsSync(join(repo, ".gitattributes"))) continue;

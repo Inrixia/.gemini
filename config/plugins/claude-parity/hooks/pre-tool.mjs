@@ -68,6 +68,8 @@ const CREDENTIAL_DIR = /\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i;
 const GENERATED_FILE = /\.generated\.[^/]+$/i;
 
 const ORCA_CMD = /^\s*(orca|orca\.exe|orca\.cmd|orca-dev)\b/i;
+const GIT_PUSH_CMD = /^\s*git\s+push\b/m;
+const NUMERIC_ARG = /^\d+$/;
 const HAS_GLOB = /[*?]/;
 const SUBSHELL_OR_GLOB = /[*?]|\$\(|`/;
 const SED_IN_PLACE_FLAG = /^-[a-zA-Z]*i/;
@@ -79,7 +81,7 @@ const SLICE_READERS = new Set(["head", "tail"]);
 const STDOUT_WRITERS = new Set(["echo", "printf", "write-output"]);
 const PS_FILE_WRITERS = new Set(["set-content", "sc", "out-file"]);
 
-function isDeniedReadPath(rawPath, cwd = process.cwd()) {
+const isDeniedReadPath = (rawPath, cwd = process.cwd()) => {
   if (!rawPath) return false;
   const normalizedPath = resolve(cwd, String(rawPath)).replace(/\\/g, "/");
   const fileName = basename(normalizedPath);
@@ -103,11 +105,11 @@ const nonFlagArgs = (stage) =>
     .trim()
     .split(/\s+/)
     .slice(1)
-    .filter((arg) => arg && arg !== "<" && !arg.startsWith("-") && !/^\d+$/.test(arg));
+    .filter((arg) => arg && arg !== "<" && !arg.startsWith("-") && !NUMERIC_ARG.test(arg));
 
 const isBulk = (stage, files) => SUBSHELL_OR_GLOB.test(stage) || files.length > 2;
 
-export function checkShellFileIo(cmd) {
+export const checkShellFileIo = (cmd) => {
   if (ORCA_CMD.test(cmd)) return null;
   if (INLINE_CODE.test(cmd) && FILE_IO.test(cmd)) {
     return `Inline script doing file I/O. ${READ_HINT} To change files: replace_file_content/write_to_file, or write a script file first and run it.`;
@@ -255,7 +257,7 @@ if (tool === "run_command" || tool === "shell") {
   // Confirmation gate: any git push (mirrors Claude's `Bash(git push *)` ask rule) and destructive git
   const gitReason = checkGitGuardrails(cmd);
   if (gitReason) ask(gitReason);
-  if (/^\s*git\s+push\b/m.test(cmd)) ask("Confirm git push.");
+  if (GIT_PUSH_CMD.test(cmd)) ask("Confirm git push.");
 
   // gh as the Gemini bot: refresh its token; ask for gh pr merge.
   // Antigravity shells run without a profile or env config, so each gh command sets GH_CONFIG_DIR inline.
