@@ -11,7 +11,8 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # The hooks only run on Windows and resolve global CLIs at <node dir>/node_modules, the Windows npm layout
+    runs-on: windows-latest
     permissions:
       # To find the base branch's run and download its coverage summary
       actions: read
@@ -26,16 +27,27 @@ jobs:
           repository: Inrixia/.claude
           path: .claude-config
 
-      - run: ln -s "$GITHUB_WORKSPACE/.claude-config" ~/.claude
+      - shell: bash
+        run: mv .claude-config ~/.claude
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
 
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
-          cache: npm
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
-      - run: npm run test:coverage:ci
+      # post-tool tests drive the global Prettier: link the locked devDependency there
+      - shell: pwsh
+        run: |
+          $globalModules = Join-Path (Split-Path (Get-Command node).Source) node_modules
+          New-Item -ItemType Junction -Path (Join-Path $globalModules prettier) -Target (Resolve-Path node_modules/prettier) | Out-Null
+
+      - run: pnpm test:coverage:ci
 
       - if: always()
         uses: Inrixia/helpers.ts/.github/actions/coverage@master
