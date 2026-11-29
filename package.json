@@ -1,9 +1,10 @@
 {
+  "name": "gemini-config",
   "private": true,
   "scripts": {
     "test": "vitest run --dir config/plugins/claude-parity/hooks"
   },
   "devDependencies": {
-    "vitest": "^5.1.2"
+    "vitest": "5.1.2"
   }
 }
