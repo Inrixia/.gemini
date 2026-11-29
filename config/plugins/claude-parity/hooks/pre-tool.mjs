@@ -8,6 +8,7 @@
 // 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
 // 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
 // 6. Refreshes the Gemini bot's gh token; asks before gh pr merge; denies the user's gh/git credentials.
+// 7. Denies code edits until code-design and the file's language skills are loaded (~/.claude/hooks/skills-first.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -20,6 +21,9 @@ const { check: checkGitGuardrails, checkPersonalGit } = await import(
 );
 const { BOT_GH_CONFIG_DIR, checkGh, checkPersonalGh, ghConfigDir, ghInvocations } = await import(
   pathToFileURL(join(homedir(), ".claude", "hooks", "agent-gh-token.mjs")).href
+);
+const { checkEdit, recordLoad } = await import(
+  pathToFileURL(join(homedir(), ".claude", "hooks", "skills-first.mjs")).href
 );
 
 const SEARCH_CMD = /^\s*(rg|grep|egrep|fd|find|git\s+grep|Select-String)\s/i;
@@ -161,6 +165,7 @@ if (READ_TOOLS.has(tool)) {
   const readPath = args.Path ?? args.AbsolutePath ?? args.absolute_path ?? args.FilePath ?? args.file_path ?? args.path;
   const deniedReason = isDeniedReadPath(readPath, baseCwd);
   if (deniedReason) deny(deniedReason);
+  if (readPath) recordLoad(convKey, { path: resolve(baseCwd, String(readPath)) });
   allow();
 }
 
@@ -188,6 +193,8 @@ if (EDIT_TOOLS.has(tool)) {
     if (/\/(\.ssh|\.aws|\.gnupg|\.config\/gh-agent-bots)(\/|$)/i.test(normTarget)) {
       deny("Modifying ~/.ssh, ~/.aws, ~/.gnupg, or ~/.config/gh-agent-bots is blocked by security policy.");
     }
+    const skillsReason = checkEdit(convKey, normTarget, "gemini");
+    if (skillsReason) deny(skillsReason);
     try {
       const editDir = join(tmpdir(), "agy-last-edit");
       mkdirSync(editDir, { recursive: true });
