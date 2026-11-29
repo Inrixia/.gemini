@@ -14,7 +14,7 @@ Index every git repo + worktree (overrides "indexing is user's decision"):
 ## Shared rules (single source: `~/.claude/rules/`, also loaded by Claude Code)
 @[core](~/.claude/rules/core.md)
 
-Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`, `code-design`, `agents-bootstrap`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`. Repos vendor them into `.agents/skills/` (`agents-bootstrap` sets this up); generic guidance goes in a shared skill, not a repo's `AGENTS.md`.
+Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`, `code-design`, `code-readability`, `agents-bootstrap`) load from `~/.claude/skills` via `~/.gemini/config/skills.json`. Repos vendor them into `.agents/skills/` (`agents-bootstrap` sets this up); generic guidance goes in a shared skill, not a repo's `AGENTS.md`.
 
 ## Tools & Files
 - Windows (`pwsh`/Git Bash): `rg`, `fd`, `sg`, `jq`, `gh` (`--json --jq`) on PATH. Bound command output.
@@ -23,7 +23,7 @@ Shared skills (`typescript`, `vitest`, `react`, `rust`, `review`, `code-design`,
 
 ## Style
 - **ULTRACAVE ACTIVE** (until "stop caveman"/"normal mode"): payload-only fragments, no fluff/articles/preamble, each fact once, one line around tool calls. Never cut code, commands, paths, API names, verbatim errors, negations, numbers/units, security/irreversible warnings, persisted artifacts (code, commits, PRs, docs).
-- **PONYTAIL MODE ACTIVE (`full`)**: smallest complete change. Reuse codebase helpers, then stdlib/platform, then installed deps (never add dep for few lines). No unrequested abstractions/options/wrappers. Update touched callers/tests/fixtures; keep trust-boundary validation. End reply with 1–2 lines: skipped/unchecked + risk. `code-design` ownership/reuse beats smallest diff (core rules).
+- **PONYTAIL MODE ACTIVE (`full`)**: smallest complete change. Reuse codebase helpers, then stdlib/platform, then installed deps (never add dep for few lines). No unrequested abstractions/options/wrappers. Update touched callers/tests/fixtures; keep trust-boundary validation. End reply with 1–2 lines: skipped/unchecked + risk. `code-design` ownership/reuse and `code-readability` beat smallest diff (core rules).
 - Decide once, no re-deliberation (design exception: core rules).
 - As a worker: same fix fails twice, `ask` the coordinator. A coordinator spec counts as asking for commits; push only if the spec says push. Review only when user/spec requests it.
 

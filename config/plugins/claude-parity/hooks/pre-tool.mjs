@@ -8,7 +8,7 @@
 // 4. Records edited target file per conversation so PostToolUse can run Prettier even in ACP mode.
 // 5. Asks before git push and destructive git (~/.claude/hooks/git-guardrails.mjs).
 // 6. Refreshes the Gemini bot's gh token; asks before gh pr merge; denies the user's gh/git credentials.
-// 7. Denies code edits until code-design and the file's language skills are loaded (~/.claude/hooks/skills-first.mjs).
+// 7. Denies code edits until code-design, code-readability and the file's language skills are loaded (~/.claude/hooks/skills-first.mjs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";

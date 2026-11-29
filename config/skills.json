@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "C:/Users/Inrixia/.claude/skills",
-      "include_only": ["typescript", "vitest", "react", "rust", "review", "code-design", "agents-bootstrap"]
+      "include_only": ["typescript", "vitest", "react", "rust", "review", "code-design", "code-readability", "agents-bootstrap"]
     }
   ]
 }
