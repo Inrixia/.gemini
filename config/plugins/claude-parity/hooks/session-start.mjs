@@ -9,7 +9,10 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const { findUp } = await import(pathToFileURL(join(homedir(), ".claude", "hooks", "findUp.mjs")).href);
 
 function syncHardlinkDir(srcDir, dstDir) {
   if (!existsSync(srcDir)) return;
@@ -94,16 +97,6 @@ function ensureRepoConfig(home) {
     } catch {
       // Not a git clone, or git unavailable
     }
-  }
-}
-
-function findUp(dir, marker) {
-  let cur = resolve(dir);
-  for (;;) {
-    if (existsSync(join(cur, marker))) return cur;
-    const parent = dirname(cur);
-    if (parent === cur) return null;
-    cur = parent;
   }
 }
 

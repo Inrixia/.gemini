@@ -25,6 +25,7 @@ const { BOT_GH_CONFIG_DIR, checkGh, checkPersonalGh, ghConfigDir, ghInvocations 
 const { checkEdit, recordLoad } = await import(
   pathToFileURL(join(homedir(), ".claude", "hooks", "skills-first.mjs")).href
 );
+const { findUp } = await import(pathToFileURL(join(homedir(), ".claude", "hooks", "findUp.mjs")).href);
 
 const SEARCH_CMD = /^\s*(rg|grep|egrep|fd|find|git\s+grep|Select-String)\s/i;
 const CODEGRAPH_CMD = /^\s*codegraph(\.cmd|\.exe)?\s/i;
@@ -63,16 +64,6 @@ const deny = (reason) => respond({ decision: "deny", reason });
 const ask = (reason) => respond({ decision: "ask", reason });
 
 const safeId = (id) => String(id || "default").replace(/[^a-zA-Z0-9._-]/g, "_");
-
-function findUp(dir, marker) {
-  let cur = resolve(dir);
-  for (;;) {
-    if (existsSync(join(cur, marker))) return cur;
-    const parent = dirname(cur);
-    if (parent === cur) return null;
-    cur = parent;
-  }
-}
 
 function isDeniedReadPath(rawPath, cwd = process.cwd()) {
   if (!rawPath) return false;
