@@ -19,3 +19,7 @@ Orca runs Antigravity with `%APPDATA%/orca/antigravity-chat/config` as its confi
 ## Single source
 
 Shared rules, skills, the git guardrail (`git-guardrails.mjs`), `gh` bot attribution (`agent-gh-token.mjs`) and the skills gate (`skills-first.mjs`) live in `~/.claude` (separate repo) and are loaded from there, so Claude orchestrators and Antigravity workers stay aligned. Edit them in `~/.claude`, not here. The `inrixia-gemini` GitHub App needs the same permissions as `inrixia-claude` (listed in `~/.claude/README.md` under "Create the Apps", including `workflows` write and `actions` write); `node ~/.claude/hooks/setup-gh-apps.mjs` fails when either installation lacks one.
+
+## Testing
+
+Run `npm i && npm test` in a clone or worktree to run the `claude-parity` hook tests with Vitest. The live `~/.gemini` directory never needs `npm i` or `node_modules`.
